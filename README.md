@@ -20,6 +20,9 @@ stream-capture-demo/   an rsbuild app to exercise it on a real phone
 
 ## Running the demo
 
+A deployed copy is at **https://stream-capture-demo.taufiq-dev.workers.dev**. Open it on a phone to
+try the camera without running anything locally. To run it yourself:
+
 ```sh
 cd stream-capture-demo
 pnpm install
