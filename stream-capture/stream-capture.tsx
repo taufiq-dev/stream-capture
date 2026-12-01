@@ -18,7 +18,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import CaptureButton from "./capture-button";
-import type { SelectionReport } from "./camera-selection";
+import { readCameraPermission, type SelectionReport } from "./camera-selection";
 import type { StreamCaptureEventPayload } from "./events";
 import type { CapturedImageMeta, StreamCaptureProps } from "./types";
 import { useMainRearCamera } from "./use-main-rear-camera";
@@ -31,8 +31,6 @@ import {
   CapturedImage,
   CaptureControlsContainer,
   GuidelineTextTitle,
-  ErrorOverlay,
-  ErrorText,
   GuideBox,
   GuidelineTextBox,
 } from "./stream-capture.styles";
@@ -117,7 +115,7 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
     onCameraReportRef.current?.(report);
   }, []);
 
-  const { videoRef, state, playing, retry, switchTo } = useMainRearCamera({ onReport: handleReport });
+  const { videoRef, state, playing, switchTo } = useMainRearCamera({ onReport: handleReport });
 
   const [isCapturing, setIsCapturing] = useState(false); // tap acknowledged: controls hidden
   const [isClosing, setIsClosing] = useState(false); // slide-down running
@@ -256,14 +254,31 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   }, [emit]);
 
   // Fires again after a manual switch, which is a second camera becoming ready.
+  //
+  // A failure is reported and nothing more: the sheet shows no error UI of its own. The preview
+  // stays dark with the shutter disabled and Cancel working, and what the user is told — or
+  // whether the sheet is closed for them — is the host's decision, made from these events.
   useEffect(() => {
     if (state.status === "ready") {
       const { deviceId, label, megapixels } = state.camera;
       emit({ type: "camera_ready", camera: { deviceId, label, megapixels }, selection: reportRef.current });
       reportRef.current = null;
-    } else if (state.status === "error") {
-      emit({ type: "camera_failed", reason: state.reason, message: state.message });
+      return undefined;
     }
+    if (state.status !== "error") return undefined;
+    emit({ type: "camera_failed", reason: state.reason, message: state.message });
+    if (state.reason !== "NotAllowedError") return undefined;
+
+    // A refusal gets an event of its own, carrying whether the browser will ask again. Reading
+    // that is asynchronous, so the sheet may have closed or unmounted by the time it resolves —
+    // and nothing may follow the terminal `closed` / `abandoned`.
+    let stale = false;
+    void readCameraPermission().then((permission) => {
+      if (!stale && !closedRef.current) emit({ type: "camera_permission_denied", permission });
+    });
+    return () => {
+      stale = true;
+    };
   }, [state, emit]);
 
   // Slide the sheet down, then hand off to the parent — the same 600 ms handshake as before.
@@ -404,24 +419,6 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
           {cmsContent.instructionText}
         </GuidelineTextTitle>
       </GuidelineTextBox>
-
-      {state.status === "error" && (
-        <ErrorOverlay role="alert">
-          <ErrorText>{state.message}</ErrorText>
-          <CancelButton
-            type="button"
-            onClick={() => {
-              emit({ type: "retry_clicked" });
-              retry();
-            }}
-          >
-            {cmsContent.retryText ?? "Try again"}
-          </CancelButton>
-          <CancelButton type="button" onClick={handleCancel}>
-            {cmsContent.cancelText}
-          </CancelButton>
-        </ErrorOverlay>
-      )}
 
       <CaptureControlsContainer>
         <CancelButton

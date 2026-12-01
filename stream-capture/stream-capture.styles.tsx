@@ -217,27 +217,3 @@ export const CancelButton = styled.button<{ $invisible?: boolean }>`
     pointer-events: none;
   `}
 `;
-
-export const ErrorOverlay = styled.div`
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 32px;
-  background-color: rgba(23, 39, 51, 0.85);
-`;
-
-export const ErrorText = styled.p`
-  margin: 0 0 8px;
-  color: #ffffff;
-  font-size: 16px;
-  line-height: 22px;
-  text-align: center;
-`;

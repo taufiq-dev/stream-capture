@@ -376,8 +376,8 @@ footer p { margin: 0; }
       <p>The component requests a preview of 3840 × 2160 px as ideal values. An ideal value is not a hard limit. A phone with a 1080p maximum gives 1080p, and the crop is then smaller.</p>
       <p>The stream can be open before the video plays. During this interval, the video element shows its poster. The Android WebView poster is a grey play symbol.</p>
       <p>To prevent this, the component sets a transparent GIF of 1 × 1 px as the poster. It shows the video only after the <code>playing</code> event.</p>
-      <p>Some WebView host applications do not allow media playback without a user gesture. If <code>video.play()</code> gives <code>NotAllowedError</code>, the component shows an error message.</p>
-      <p>iOS stops the camera track when the application goes into the background. The component then shows an error. Without this error, the user cannot see the difference between a stopped frame and a live preview.</p>
+      <p>Some WebView host applications do not allow media playback without a user gesture. If <code>video.play()</code> gives <code>NotAllowedError</code>, the component sends a <code>camera_failed</code> event with the reason <code>playback_blocked</code>. For all other <code>video.play()</code> errors, the reason is <code>playback_failed</code>.</p>
+      <p>iOS stops the camera track when the application goes into the background. The component then sends a <code>camera_failed</code> event and makes the preview dark. Without this, the user cannot see the difference between a stopped frame and a live preview.</p>
     </section>
 
     <section id="capture">
@@ -485,8 +485,8 @@ top    = (viewport height − height) × 0.2</pre>
           <tr><td class="k">opened</td><td>The sheet opens.</td><td>Configuration</td></tr>
           <tr><td class="k">camera_ready</td><td>The preview is live. This also occurs after a switch.</td><td>Camera, selection report</td></tr>
           <tr><td class="k">camera_failed</td><td>The camera does not open or stops.</td><td>Reason, message</td></tr>
-          <tr><td class="k">retry_clicked</td><td>The user pushes Try again.</td><td>—</td></tr>
-          <tr><td class="k">camera_switched</td><td>The user pushes the switch button.</td><td>From, to, label</td></tr>
+          <tr><td class="k">camera_permission_denied</td><td>Camera access is refused. The sheet sends it after <code>camera_failed</code>.</td><td>Permission state from the browser</td></tr>
+          <tr><td class="k">camera_switched</td><td>The user pushes the switch button. If the new camera does not open, the sheet opens the previous camera again.</td><td>From, to, label</td></tr>
           <tr><td class="k">capture_clicked</td><td>The user pushes the shutter button.</td><td>—</td></tr>
           <tr><td class="k">capture_succeeded</td><td>The JPEG is ready.</td><td>Duration, image size, bytes, quality</td></tr>
           <tr><td class="k">capture_failed</td><td>The capture has an error.</td><td>Message</td></tr>
@@ -502,20 +502,23 @@ top    = (viewport height − height) × 0.2</pre>
 
     <section id="errors">
       <h2><span class="n">10</span>Errors</h2>
-      <p>Table 10-1 gives the error reasons. The messages are quotations from the code.</p>
+      <p>The sheet does not show an error to the user. It sends a <code>camera_failed</code> event, the preview stays dark, the shutter button is off and Cancel operates. The host application decides what the user sees.</p>
+      <p>Table 10-1 gives the error reasons. The messages are quotations from the code. They are in the event only.</p>
       <p class="caption">Table 10-1. Camera errors</p>
       <div class="tbl"><table>
-        <thead><tr><th>Reason</th><th>Cause</th><th>Message to the user</th></tr></thead>
+        <thead><tr><th>Reason</th><th>Cause</th><th>Message in the event</th></tr></thead>
         <tbody>
-          <tr><td class="k">NotAllowedError</td><td>The user did not give camera permission.</td><td>“Camera permission was denied. Please allow camera access and try again.”</td></tr>
+          <tr><td class="k">NotAllowedError</td><td>The user did not give camera permission.</td><td>“Camera permission was denied.”</td></tr>
           <tr><td class="k">NotFoundError</td><td>There is no applicable camera.</td><td>“No suitable camera was found on this device.”</td></tr>
-          <tr><td class="k">NotReadableError</td><td>Another application uses the camera.</td><td>“The camera is in use by another app. Close it and try again.”</td></tr>
-          <tr><td class="k">interrupted</td><td>The camera track stopped. On iOS, this occurs in the background.</td><td>“The camera was interrupted. Please try again.”</td></tr>
-          <tr><td class="k">playback_blocked</td><td>The video element did not play the stream.</td><td>“The camera preview couldn't start. Please try again.”</td></tr>
-          <tr><td class="k">Other</td><td>All other errors.</td><td>“Couldn't start the camera. Please try again.”</td></tr>
+          <tr><td class="k">NotReadableError</td><td>Another application uses the camera.</td><td>“The camera is in use by another app.”</td></tr>
+          <tr><td class="k">interrupted</td><td>The camera track stopped. On iOS, this occurs in the background.</td><td>“The camera was interrupted.”</td></tr>
+          <tr><td class="k">playback_blocked</td><td>The video element did not have permission to play the stream.</td><td>“The camera preview was blocked from playing.”</td></tr>
+          <tr><td class="k">playback_failed</td><td>The video element did not play the stream for a different cause.</td><td>“The camera preview couldn't start.”</td></tr>
+          <tr><td class="k">Other</td><td>All other errors.</td><td>“The camera couldn't be started.”</td></tr>
         </tbody>
       </table></div>
-      <p>The Try again button does the full selection again. It does not use the stored camera.</p>
+      <p>When the reason is <code>NotAllowedError</code>, the sheet also sends <code>camera_permission_denied</code>. Its <code>permission</code> value is the state that the browser gives after the refusal: <code>denied</code>, <code>prompt</code>, <code>granted</code> or <code>unknown</code>. With <code>denied</code>, the browser does not ask again. With <code>prompt</code>, the browser asks again when the sheet opens again. Use this value as a guide only. Some browsers and WebViews do not give it.</p>
+      <p>The sheet has no Try again button. To try again, the host application closes the sheet and opens it again.</p>
     </section>
 
     <section id="changes">
