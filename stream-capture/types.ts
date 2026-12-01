@@ -32,7 +32,6 @@ export type CapturedImageMeta = {
 
 export type StreamCaptureProps = {
   cmsContent: StreamCaptureContent & {
-    retryText?: string;
     switchCameraText?: string;
   };
   /**
@@ -61,7 +60,7 @@ export type StreamCaptureProps = {
   idPrefix?: string;
   /**
    * Every notable thing the sheet does, as one typed stream: opened, camera_ready, camera_failed,
-   * retry_clicked, camera_switched, capture_clicked, capture_succeeded, capture_failed,
+   * camera_permission_denied, camera_switched, capture_clicked, capture_succeeded, capture_failed,
    * cancel_clicked, and then exactly one of closed or abandoned. Fire-and-forget: the return value
    * is ignored and a handler that throws is caught, so analytics can never cost a capture.
    */

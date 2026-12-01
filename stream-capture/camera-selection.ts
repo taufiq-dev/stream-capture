@@ -439,19 +439,38 @@ export const selectMainRearCamera = async (
 };
 
 // ---------------------------------------------------------------------------
-// User-facing error messages
+// Permission state
 // ---------------------------------------------------------------------------
+
+// What the browser has on record for camera access, for reporting after a refusal. A hint only:
+// older iOS and some WebViews have no Permissions API, a browser that does not know the "camera"
+// name rejects the query, and none of them see a camera switched off in OS settings.
+export const readCameraPermission = async (): Promise<PermissionState | "unknown"> => {
+  try {
+    // The cast is for TypeScript's DOM lib, which has not always listed "camera".
+    const status = await navigator.permissions.query({ name: "camera" as PermissionName });
+    return status.state;
+  } catch {
+    return "unknown";
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Error descriptions
+// ---------------------------------------------------------------------------
+
+// Reported on `camera_failed` for the host to log or show. The sheet itself displays nothing.
 
 export const describeCameraError = (error: unknown): string => {
   const name = (error as { name?: unknown } | null)?.name;
   switch (name) {
     case "NotAllowedError":
-      return "Camera permission was denied. Please allow camera access and try again.";
+      return "Camera permission was denied.";
     case "NotFoundError":
       return "No suitable camera was found on this device.";
     case "NotReadableError":
-      return "The camera is in use by another app. Close it and try again.";
+      return "The camera is in use by another app.";
     default:
-      return "Couldn't start the camera. Please try again.";
+      return "The camera couldn't be started.";
   }
 };

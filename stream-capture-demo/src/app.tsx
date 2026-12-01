@@ -43,7 +43,6 @@ const CACHE_KEY = "camera-selection/v1";
 const CMS_CONTENT = {
   instructionText: "Position your ID card inside the frame",
   cancelText: "Cancel",
-  retryText: "Try again",
   switchCameraText: "Switch",
 };
 
@@ -82,6 +81,8 @@ const describeEvent = (event: StreamCaptureEvent): string => {
       }`;
     case "camera_failed":
       return `${event.reason}: ${event.message}`;
+    case "camera_permission_denied":
+      return `browser says: ${event.permission}`;
     case "camera_switched":
       return `→ ${event.label}`;
     case "capture_succeeded":

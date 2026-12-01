@@ -36,15 +36,36 @@ export type StreamCaptureEventPayload =
   | {
       type: "camera_failed";
       /** The DOMException name where there is one — NotAllowedError, NotReadableError,
-       *  OverconstrainedError — or "interrupted" when a live track ended under us, or
-       *  "playback_blocked" when the camera opened but the <video> refused to play it. The split
-       *  between permission refused and camera busy is the one worth charting. */
+       *  OverconstrainedError — or "interrupted" when a live track ended under us, or, when the
+       *  camera opened but the <video> would not play it, "playback_blocked" (refused permission
+       *  to play) or "playback_failed" (any other reason). The split between permission refused
+       *  and camera busy is the one worth charting. */
       reason: string;
-      /** The message shown to the user, already localised by describeCameraError. */
+      /** A plain-English description from describeCameraError. The sheet does not display it —
+       *  what the user sees after a failure is the host's to decide. */
       message: string;
     }
-  | { type: "retry_clicked" }
-  | { type: "camera_switched"; from: string; to: string; label: string }
+  | {
+      /** Camera access was refused: opening the camera rejected with NotAllowedError. Sent after
+       *  the `camera_failed` it belongs to, so a host can act on a refusal without matching on a
+       *  DOMException name. It does not prove the user tapped "don't allow": a WebView host that
+       *  never forwards the request, and a camera switched off in OS settings, arrive here too. */
+      type: "camera_permission_denied";
+      /** What the browser has on record after the refusal — a hint for what to do next, not a
+       *  guarantee. "denied": the refusal is saved, and asking again fails without a prompt.
+       *  "prompt": nothing is saved, and opening the sheet again asks again. "granted": the site
+       *  is allowed and something above it refused (OS setting, WebView host). "unknown": this
+       *  browser does not report camera permission. */
+      permission: PermissionState | "unknown";
+    }
+  | {
+      /** The user asked for the next camera. If it will not open, the sheet goes back to the one
+       *  it had, and the `camera_ready` that follows names that camera instead of `to`. */
+      type: "camera_switched";
+      from: string;
+      to: string;
+      label: string;
+    }
   | { type: "capture_clicked" }
   | {
       type: "capture_succeeded";
