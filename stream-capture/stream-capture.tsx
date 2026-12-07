@@ -60,7 +60,7 @@ const newSessionId = (): string =>
 // Guide box shapes, as width ÷ height. The crop reads the box's rendered rect, so changing the
 // shape needs nothing else: the capture follows whatever is on screen.
 export const GUIDE_ASPECT = {
-  /** 330 × 200, the box from the original design. The default, so existing callers are unchanged. */
+  /** 330 × 200, the box from the original design. Not a default: pass it to get this box. */
   DESIGN: 330 / 200,
   /** ISO/IEC 7810 ID-1 (85.6 × 53.98 mm): the size of national ID cards, licences and bank cards. */
   ID_CARD: 85.6 / 53.98,
