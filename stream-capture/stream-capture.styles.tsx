@@ -42,13 +42,19 @@ export const CameraContainer = styled.div`
   );
   --sc-guide-height: calc(var(--sc-guide-width) / var(--sc-guide-ratio));
   --sc-guide-left: calc((var(--sc-viewport-width) - var(--sc-guide-width)) / 2);
-  --sc-guide-top: calc((var(--sc-viewport-height) - var(--sc-guide-height)) * 0.2);
+  --sc-guide-top: calc(
+    (var(--sc-viewport-height) - var(--sc-guide-height)) * 0.2
+  );
   --sc-guide-bottom: calc(var(--sc-guide-top) + var(--sc-guide-height));
 
   /* The controls row is as tall as the capture button; its top edge is what the text centres against. */
   --sc-controls-bottom: 40px;
   --sc-capture-button-size: 70px;
-  --sc-controls-top: calc(var(--sc-viewport-height) - var(--sc-controls-bottom) - var(--sc-capture-button-size));
+  --sc-controls-top: calc(
+    var(--sc-viewport-height) - var(--sc-controls-bottom) - var(
+        --sc-capture-button-size
+      )
+  );
 
   /* CSS-only slide-up animation on mount */
   animation: slideUp ${SLIDE} ${EASE} forwards;
@@ -144,13 +150,13 @@ export const GuideBox = styled.div`
   pointer-events: none;
 `;
 
-// Centred on the midpoint between the guide box's bottom edge and the capture button's top edge.
+// Positioned 40px (2.5rem) below the guide box's bottom edge.
 export const GuidelineTextBox = styled.div`
   position: absolute;
   z-index: 10;
-  top: calc((var(--sc-guide-bottom) + var(--sc-controls-top)) / 2);
+  top: calc(var(--sc-guide-bottom) + 2.5rem);
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, 0);
   width: 330px;
   max-width: calc(var(--sc-viewport-width) - 32px);
   text-align: center;

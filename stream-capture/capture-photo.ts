@@ -34,14 +34,26 @@ export type CaptureOptions = {
   // camera, which visibly shifts the preview's field of view and returns a still whose framing
   // need not match what the user saw — so it must never be combined with a guide-box crop.
   nativeStill?: boolean;
+  // Collect per-stage timings and attach them to CaptureResult. Off by default.
+  collectTimings?: boolean;
 };
 
 // A sub-region of the encoded image as fractions (0–1) of its width and height. When the crop
 // carries a margin, this is the guide box itself: the part to show the viewer, while the whole
 // image — context included — goes to the backend.
-export type FocusRegion = { x: number; y: number; width: number; height: number };
+export type FocusRegion = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
 
-export type Encoded = { blob: Blob; width: number; height: number; quality: number };
+export type Encoded = {
+  blob: Blob;
+  width: number;
+  height: number;
+  quality: number;
+};
 
 export type CaptureResult = Encoded & {
   source: "takePhoto" | "canvas";
@@ -54,6 +66,23 @@ export type CaptureResult = Encoded & {
   // when it was not asked for, and also when the crop carries no margin and `blob` above already
   // is the box: there is nothing a second encode would add but artifacts.
   focused: Encoded | null;
+  /** Per-stage timing collected during capture. Undefined on the takePhoto path. */
+  timings?: CaptureTimings;
+};
+
+export type CaptureTimings = {
+  videoWidth: number;
+  videoHeight: number;
+  maxBytes: number;
+  sharpnessMs: number[];
+  drawImageFullMs: number[];
+  grabSharpestFrameMs: number;
+  cropSourceMs: number | null;
+  drawToCanvasMs: number[];
+  encodeMs: number[];
+  encodeCount: number;
+  blobToDataUrlMs: number;
+  userAgent: string;
 };
 
 const MB = 1024 * 1024;
@@ -62,8 +91,14 @@ const QUALITY_STEPS = [0.95, 0.92, 0.9, 0.88, 0.85, 0.82, 0.8];
 // ImageCapture is Chromium-only and absent from lib.dom; type only what we use.
 type PhotoRange = { min: number; max: number; step: number };
 type ImageCaptureLike = {
-  getPhotoCapabilities(): Promise<{ imageWidth?: PhotoRange; imageHeight?: PhotoRange }>;
-  takePhoto(settings?: { imageWidth?: number; imageHeight?: number }): Promise<Blob>;
+  getPhotoCapabilities(): Promise<{
+    imageWidth?: PhotoRange;
+    imageHeight?: PhotoRange;
+  }>;
+  takePhoto(settings?: {
+    imageWidth?: number;
+    imageHeight?: number;
+  }): Promise<Blob>;
 };
 type ImageCaptureWindow = Window & {
   ImageCapture?: new (track: MediaStreamTrack) => ImageCaptureLike;
@@ -73,12 +108,23 @@ type ImageCaptureWindow = Window & {
 // Canvas helpers
 // ---------------------------------------------------------------------------
 
-const fitLongEdge = (width: number, height: number, maxLongEdge: number): Size => {
+const fitLongEdge = (
+  width: number,
+  height: number,
+  maxLongEdge: number,
+): Size => {
   const scale = Math.min(1, maxLongEdge / Math.max(width, height));
-  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  return {
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
+  };
 };
 
-const drawToCanvas = (source: CanvasImageSource, width: number, height: number): HTMLCanvasElement => {
+const drawToCanvas = (
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+): HTMLCanvasElement => {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -90,13 +136,31 @@ const drawToCanvas = (source: CanvasImageSource, width: number, height: number):
   return canvas;
 };
 
-const canvasToBlob = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> =>
+// toBlob encodes in the page's idle time, and an Android WebView showing a live 4K camera
+// preview has almost none: one 2 MP encode was measured at 13 s on a Pixel 8. toDataURL encodes
+// immediately on the calling thread instead.
+const encodeToBlob = (
+  canvas: HTMLCanvasElement,
+  quality: number,
+  timings?: Pick<CaptureTimings, "encodeMs" | "encodeCount">,
+): Promise<Blob> =>
   new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("canvas.toBlob returned null"))),
-      "image/jpeg",
-      quality,
-    );
+    try {
+      const start = timings ? performance.now() : 0;
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+      if (!base64) throw new Error("canvas.toDataURL returned no data");
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      if (timings) {
+        timings.encodeMs.push(Math.round(performance.now() - start));
+        timings.encodeCount += 1;
+      }
+      resolve(new Blob([bytes], { type: "image/jpeg" }));
+    } catch (error) {
+      reject(error);
+    }
   });
 
 // ---------------------------------------------------------------------------
@@ -110,14 +174,26 @@ export const encodeUnderBudget = async (
   sourceWidth: number,
   sourceHeight: number,
   limits: { maxBytes: number; maxLongEdge: number; minQuality: number },
+  timings?: Pick<
+    CaptureTimings,
+    "drawToCanvasMs" | "encodeMs" | "encodeCount"
+  >,
 ): Promise<Encoded> => {
-  let { width, height } = fitLongEdge(sourceWidth, sourceHeight, limits.maxLongEdge);
+  let { width, height } = fitLongEdge(
+    sourceWidth,
+    sourceHeight,
+    limits.maxLongEdge,
+  );
 
   for (let attempt = 0; attempt < 6; attempt += 1) {
+    const drawStart = timings ? performance.now() : 0;
     const canvas = drawToCanvas(source, width, height);
+    if (timings)
+      timings.drawToCanvasMs.push(Math.round(performance.now() - drawStart));
+
     for (const quality of QUALITY_STEPS) {
       if (quality < limits.minQuality) break;
-      const blob = await canvasToBlob(canvas, quality);
+      const blob = await encodeToBlob(canvas, quality, timings);
       if (blob.size <= limits.maxBytes) return { blob, width, height, quality };
     }
     // Still too big at minQuality: drop ~28% of the pixels and try again.
@@ -131,7 +207,10 @@ export const encodeUnderBudget = async (
 // Native still (Chromium)
 // ---------------------------------------------------------------------------
 
-const takeNativePhoto = async (track: MediaStreamTrack, maxLongEdge: number): Promise<Blob | null> => {
+const takeNativePhoto = async (
+  track: MediaStreamTrack,
+  maxLongEdge: number,
+): Promise<Blob | null> => {
   const Ctor = (window as ImageCaptureWindow).ImageCapture;
   if (!Ctor) return null;
   try {
@@ -140,7 +219,11 @@ const takeNativePhoto = async (track: MediaStreamTrack, maxLongEdge: number): Pr
     const settings: { imageWidth?: number; imageHeight?: number } = {};
     if (caps.imageWidth && caps.imageHeight) {
       // Sensor's native aspect, capped to what we need — no point decoding 50 MP to throw it away.
-      const fit = fitLongEdge(caps.imageWidth.max, caps.imageHeight.max, maxLongEdge);
+      const fit = fitLongEdge(
+        caps.imageWidth.max,
+        caps.imageHeight.max,
+        maxLongEdge,
+      );
       settings.imageWidth = fit.width;
       settings.imageHeight = fit.height;
     }
@@ -157,7 +240,11 @@ const takeNativePhoto = async (track: MediaStreamTrack, maxLongEdge: number): Pr
 
 // Relative sharpness (variance of a Laplacian) on a small grayscale copy. Only meaningful for
 // comparing frames from the same camera moments apart — not as an absolute threshold.
-const sharpness = (source: CanvasImageSource, width: number, height: number): number => {
+const sharpness = (
+  source: CanvasImageSource,
+  width: number,
+  height: number,
+): number => {
   const w = 320;
   const h = Math.max(3, Math.round((height / width) * w));
   const ctx = drawToCanvas(source, w, h).getContext("2d");
@@ -196,6 +283,7 @@ const grabSharpestFrame = async (
   video: HTMLVideoElement,
   frames: number,
   intervalMs = 120,
+  timings?: Pick<CaptureTimings, "sharpnessMs" | "drawImageFullMs">,
 ): Promise<HTMLCanvasElement> => {
   // The stream's real size — never the element's CSS size.
   const width = video.videoWidth;
@@ -209,12 +297,20 @@ const grabSharpestFrame = async (
 
   let bestScore = -Infinity;
   for (let i = 0; i < frames; i += 1) {
+    const sharpStart = timings ? performance.now() : 0;
     const score = sharpness(video, width, height);
+    if (timings)
+      timings.sharpnessMs.push(Math.round(performance.now() - sharpStart));
+
     if (score > bestScore) {
       bestScore = score;
+      const drawStart = timings ? performance.now() : 0;
       ctx.drawImage(video, 0, 0, width, height);
+      if (timings)
+        timings.drawImageFullMs.push(Math.round(performance.now() - drawStart));
     }
-    if (i < frames - 1) await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    if (i < frames - 1)
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return best;
 };
@@ -226,9 +322,18 @@ const grabSharpestFrame = async (
 // Maps the guide box from the element's CSS pixels onto the source's pixels.
 // Works for both object-fit values: with `contain` the overflow is negative (letterboxing).
 export const mapOverlayToSource = (spec: CropSpec, source: Size): Rect => {
-  const { overlay, container, fit = "cover", margin = 0.08, mirrored = false } = spec;
+  const {
+    overlay,
+    container,
+    fit = "cover",
+    margin = 0.08,
+    mirrored = false,
+  } = spec;
   const pick = fit === "cover" ? Math.max : Math.min;
-  const scale = pick(container.width / source.width, container.height / source.height);
+  const scale = pick(
+    container.width / source.width,
+    container.height / source.height,
+  );
   const overflowX = (source.width * scale - container.width) / 2;
   const overflowY = (source.height * scale - container.height) / 2;
 
@@ -266,13 +371,26 @@ const focusWithin = (outer: Rect, inner: Rect): FocusRegion => ({
 });
 
 // 1:1 copy of the source pixels inside `rect` — no resampling, nothing lost.
-export const cropSource = (source: CanvasImageSource, rect: Rect): HTMLCanvasElement => {
+export const cropSource = (
+  source: CanvasImageSource,
+  rect: Rect,
+): HTMLCanvasElement => {
   const canvas = document.createElement("canvas");
   canvas.width = rect.width;
   canvas.height = rect.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas context unavailable");
-  ctx.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+  ctx.drawImage(
+    source,
+    rect.x,
+    rect.y,
+    rect.width,
+    rect.height,
+    0,
+    0,
+    rect.width,
+    rect.height,
+  );
   return canvas;
 };
 
@@ -285,7 +403,10 @@ export const mapSourceToOverlay = (
 ): Rect => {
   const { container, fit = "cover", mirrored = false } = spec;
   const pick = fit === "cover" ? Math.max : Math.min;
-  const scale = pick(container.width / source.width, container.height / source.height);
+  const scale = pick(
+    container.width / source.width,
+    container.height / source.height,
+  );
   const overflowX = (source.width * scale - container.width) / 2;
   const overflowY = (source.height * scale - container.height) / 2;
   const x = mirrored ? source.width - rect.x - rect.width : rect.x;
@@ -307,7 +428,12 @@ export const cropSpecFromElements = (
   const b = box.getBoundingClientRect();
   const v = video.getBoundingClientRect();
   return {
-    overlay: { x: b.left - v.left, y: b.top - v.top, width: b.width, height: b.height },
+    overlay: {
+      x: b.left - v.left,
+      y: b.top - v.top,
+      width: b.width,
+      height: b.height,
+    },
     container: { width: v.width, height: v.height },
     ...extra,
   };
@@ -339,6 +465,7 @@ export const capturePhoto = async (
     crop,
     focusedCrop = false,
     nativeStill = false,
+    collectTimings = false,
   } = options;
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
     throw new Error("Video has no frame to capture yet");
@@ -346,27 +473,62 @@ export const capturePhoto = async (
   const limits = { maxBytes, maxLongEdge, minQuality };
   const preview: Size = { width: video.videoWidth, height: video.videoHeight };
 
+  const timings: CaptureTimings | undefined = collectTimings ? {
+    videoWidth: video.videoWidth,
+    videoHeight: video.videoHeight,
+    maxBytes,
+    sharpnessMs: [],
+    drawImageFullMs: [],
+    grabSharpestFrameMs: 0,
+    cropSourceMs: null,
+    drawToCanvasMs: [],
+    encodeMs: [],
+    encodeCount: 0,
+    blobToDataUrlMs: 0,
+    userAgent: navigator.userAgent,
+  } : undefined;
+
   const finish = async (
     frame: CanvasImageSource,
     frameSize: Size,
     source: CaptureResult["source"],
   ): Promise<CaptureResult> => {
     const cropRect = crop ? mapOverlayToSource(crop, frameSize) : null;
+
+    const cropStart = timings ? performance.now() : 0;
     const region = cropRect ? cropSource(frame, cropRect) : frame;
+    if (cropRect && timings)
+      timings.cropSourceMs = Math.round(performance.now() - cropStart);
+
     const regionSize = cropRect ?? frameSize;
-    const encoded = await encodeUnderBudget(region, regionSize.width, regionSize.height, limits);
+    const encoded = await encodeUnderBudget(
+      region,
+      regionSize.width,
+      regionSize.height,
+      limits,
+      timings,
+    );
 
     // The margin-less box in source pixels. Identical to the crop when margin is 0.
-    const boxRect = crop && cropRect ? mapOverlayToSource({ ...crop, margin: 0 }, frameSize) : null;
-    const focus = cropRect && boxRect ? focusWithin(cropRect, boxRect) : FULL_FRAME;
+    const boxRect =
+      crop && cropRect ?
+        mapOverlayToSource({ ...crop, margin: 0 }, frameSize)
+      : null;
+    const focus =
+      cropRect && boxRect ? focusWithin(cropRect, boxRect) : FULL_FRAME;
 
     // Cut from the same full-resolution frame as the image above — never from the JPEG it produced.
     // A crop of an encode carries that encode's blocking artifacts into the one image a document
     // check actually reads, and no amount of quality on the second pass takes them back out.
     const focused =
-      focusedCrop && cropRect && boxRect && !sameRect(cropRect, boxRect)
-        ? await encodeUnderBudget(cropSource(frame, boxRect), boxRect.width, boxRect.height, limits)
-        : null;
+      focusedCrop && cropRect && boxRect && !sameRect(cropRect, boxRect) ?
+        await encodeUnderBudget(
+          cropSource(frame, boxRect),
+          boxRect.width,
+          boxRect.height,
+          limits,
+        )
+      : null;
 
     return {
       ...encoded,
@@ -376,6 +538,7 @@ export const capturePhoto = async (
       sourceSize: frameSize,
       focus,
       focused,
+      timings,
     };
   };
 
@@ -386,7 +549,9 @@ export const capturePhoto = async (
     const native = track ? await takeNativePhoto(track, maxLongEdge) : null;
     if (native) {
       // Decode once, honouring EXIF orientation so the backend never receives a rotated image.
-      const bitmap = await createImageBitmap(native, { imageOrientation: "from-image" });
+      const bitmap = await createImageBitmap(native, {
+        imageOrientation: "from-image",
+      });
       try {
         return await finish(bitmap, bitmap, "takePhoto");
       } finally {
@@ -397,7 +562,10 @@ export const capturePhoto = async (
 
   // WYSIWYG path: the frame the user is looking at, at the stream's full resolution. Resolution
   // comes from asking for a large preview when the camera is opened (see camera-selection.ts).
-  const frame = await grabSharpestFrame(video, frames);
+  const grabStart = timings ? performance.now() : 0;
+  const frame = await grabSharpestFrame(video, frames, 120, timings);
+  if (timings) timings.grabSharpestFrameMs = Math.round(performance.now() - grabStart);
+
   return finish(frame, preview, "canvas");
 };
 
@@ -411,6 +579,7 @@ export const blobToDataUrl = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read blob"));
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("Could not read blob"));
     reader.readAsDataURL(blob);
   });

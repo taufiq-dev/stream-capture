@@ -23,7 +23,11 @@ export type StreamCaptureEventPayload =
   | {
       /** The sheet mounted, with the configuration it is running under. */
       type: "opened";
-      config: { guideAspectRatio: number; cropMargin: number; cameraSwitchEnabled: boolean };
+      config: {
+        guideAspectRatio: number | undefined; // ✅ undefined = NO_FRAME mode
+        cropMargin: number;
+        cameraSwitchEnabled: boolean;
+      };
     }
   | {
       /** The preview is live. `elapsedMs` on this one is the headline metric: time to preview. */
@@ -71,11 +75,32 @@ export type StreamCaptureEventPayload =
       type: "capture_succeeded";
       /** Tap to encoded data URL: the wait the user actually feels after the shutter. */
       durationMs: number;
-      image: { width: number; height: number; bytes: number; quality: number; cropped: boolean };
+      image: {
+        width: number;
+        height: number;
+        bytes: number;
+        quality: number;
+        cropped: boolean;
+      };
       /** The second file, when `encodeFocused` asked for one — what sending the box alone would
        *  cost, next to `image.bytes`. Null when it was not asked for. */
       focused: { width: number; height: number; bytes: number } | null;
       source: CaptureResult["source"];
+      /** Per-stage breakdown. Present only on diagnostic builds; omit in production. */
+      timings?: {
+        videoWidth: number;
+        videoHeight: number;
+        maxBytes: number;
+        sharpnessMs: number[];
+        drawImageFullMs: number[];
+        grabSharpestFrameMs: number;
+        cropSourceMs: number | null;
+        drawToCanvasMs: number[];
+        encodeMs: number[];
+        encodeCount: number;
+        blobToDataUrlMs: number;
+        userAgent: string;
+      };
     }
   | { type: "capture_failed"; message: string }
   | { type: "cancel_clicked"; from: "preview" | "error" }
@@ -91,4 +116,5 @@ export type StreamCaptureEventPayload =
       at: "loading" | "preview" | "error" | "capturing";
     };
 
-export type StreamCaptureEvent = StreamCaptureEventBase & StreamCaptureEventPayload;
+export type StreamCaptureEvent = StreamCaptureEventBase &
+  StreamCaptureEventPayload;

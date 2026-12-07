@@ -3,13 +3,28 @@ import type { SelectionReport } from "./camera-selection";
 import type { FocusRegion } from "./capture-photo";
 import type { StreamCaptureEvent } from "./events";
 
+// Re-export imported types for convenience
+export type { FocusRegion };
+
 export type StreamCaptureContent = {
-  instructionText?: string;
+  instructionText?: React.ReactNode;
   line1?: string;
   line2?: string;
   loadingText?: string;
   cancelText?: string;
 };
+
+/**
+ * Source of the captured/selected image
+ */
+export type CaptureSource =
+  | "camera" // Live camera capture
+  | "gallery" // Gallery/photo picker
+  | "file_picker" // File system picker
+  | "stream_capture" // StreamCapture component
+  | "webview_camera" // Native WebView camera
+  | "webview_gallery" // Native WebView gallery
+  | "unknown"; // Fallback
 
 /** Everything needed to display the captured image as the user framed it. */
 export type CapturedImageMeta = {
@@ -18,6 +33,8 @@ export type CapturedImageMeta = {
   /** Encoded image size in pixels. */
   width: number;
   height: number;
+  /** File size in bytes of the captured image */
+  bytes: number;
   /**
    * The guide box as a file of its own, present only when `encodeFocused` asked for one. Send this
    * instead of the first argument when the backend wants the card without the surrounding context.
@@ -28,6 +45,11 @@ export type CapturedImageMeta = {
    * `dataUrl` here is the string passed as the first argument.
    */
   focused?: { dataUrl: string; width: number; height: number; bytes: number };
+  /**
+   * Source of the image (camera, gallery, file picker, etc.)
+   * Used to determine callback behavior (e.g., onCaptureSuccess only fires for camera sources)
+   */
+  source?: CaptureSource;
 };
 
 export type StreamCaptureProps = {
@@ -47,8 +69,10 @@ export type StreamCaptureProps = {
   cropMargin?: number;
   /**
    * Shape of the guide box, as width ÷ height — a number, because the layout divides by it.
-   * Defaults to GUIDE_ASPECT.DESIGN (1.65, the original design box); GUIDE_ASPECT.ID_CARD is the
-   * true ID-1 card outline. The box shrinks to fit rather than overflow when the shape is tall.
+   * No default: leave it out and the sheet shows no guide box or instruction text, and the capture
+   * is the full frame, uncropped. GUIDE_ASPECT.DESIGN (1.65) is the original design box and
+   * GUIDE_ASPECT.ID_CARD the true ID-1 card outline. The box shrinks to fit rather than overflow
+   * when the shape is tall.
    */
   guideAspectRatio?: number;
   /**
@@ -82,4 +106,17 @@ export type StreamCaptureProps = {
    * `cropMargin={0}` gets there in one encode and one file.
    */
   encodeFocused?: boolean;
+  /**
+   * Render the camera interface in a portal (fixed positioning overlay)
+   * When true, ensures portal element is created before camera initialization
+   * @default false
+   */
+  isPortal?: boolean;
+  /**
+   * Collect per-stage capture timings and include them in the `capture_succeeded` event.
+   * Off by default. Enable in analytics or diagnostic builds to see a breakdown of
+   * drawImage, canvasToBlob, and blobToDataUrl costs per capture.
+   * @default false
+   */
+  collectTimings?: boolean;
 };
