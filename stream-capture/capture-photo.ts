@@ -449,9 +449,6 @@ export const cropSpecFromElements = (
 const sameRect = (a: Rect, b: Rect): boolean =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
-const sameAspect = (a: Size, b: Size, tolerance = 0.02): boolean =>
-  Math.abs(a.width / a.height - b.width / b.height) < tolerance;
-
 export const capturePhoto = async (
   video: HTMLVideoElement,
   stream: MediaStream,
@@ -520,6 +517,8 @@ export const capturePhoto = async (
     // Cut from the same full-resolution frame as the image above — never from the JPEG it produced.
     // A crop of an encode carries that encode's blocking artifacts into the one image a document
     // check actually reads, and no amount of quality on the second pass takes them back out.
+    // Timed into the same arrays as the encode above, so drawToCanvasMs, encodeMs and encodeCount
+    // cover both files when this one is made.
     const focused =
       focusedCrop && cropRect && boxRect && !sameRect(cropRect, boxRect) ?
         await encodeUnderBudget(
@@ -527,6 +526,7 @@ export const capturePhoto = async (
           boxRect.width,
           boxRect.height,
           limits,
+          timings,
         )
       : null;
 
