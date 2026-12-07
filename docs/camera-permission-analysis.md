@@ -33,8 +33,6 @@ Contents:
 - **Attaching.** An effect sets `srcObject` and calls `play()`. A `NotAllowedError` from `play()`
   becomes `playback_blocked`, any other rejection becomes `playback_failed`, and the `AbortError`
   its own cleanup causes is ignored.
-- **`retry`** runs camera selection again with `useCache: false`. The sheet no longer calls it
-  (section 3); it stays on the hook for whatever recovery design comes next.
 - **`switchTo`** opens a chosen device id directly, then saves it with `rememberCamera`. If the
   chosen camera will not open, it reopens the camera that was working.
 

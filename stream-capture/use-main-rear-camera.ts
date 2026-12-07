@@ -1,7 +1,7 @@
 // use-main-rear-camera.ts
 //
 // Owns the camera stream for a component: selects the main rear camera on mount, attaches the
-// stream to a <video>, cleans up on unmount, and exposes retry / switchTo for the UI.
+// stream to a <video>, cleans up on unmount, and exposes switchTo for the UI.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -45,7 +45,6 @@ export type UseMainRearCamera = {
   // the stream is open. Reveal the preview on this: in the gap between the two, the element shows
   // its poster, and Android WebView's default poster is a grey play button.
   playing: boolean;
-  retry: () => void;
   switchTo: (camera: CameraCandidate) => void;
 };
 
@@ -173,15 +172,6 @@ export const useMainRearCamera = (
     };
   }, [state, releaseStream]);
 
-  const retry = useCallback(() => {
-    void run(() =>
-      selectMainRearCamera({
-        useCache: false,
-        onReport: (report) => onReportRef.current?.(report),
-      }),
-    );
-  }, [run]);
-
   const switchTo = useCallback(
     (camera: CameraCandidate) => {
       const last = lastReadyRef.current;
@@ -226,5 +216,5 @@ export const useMainRearCamera = (
     [run],
   );
 
-  return { videoRef, state, playing, retry, switchTo };
+  return { videoRef, state, playing, switchTo };
 };
