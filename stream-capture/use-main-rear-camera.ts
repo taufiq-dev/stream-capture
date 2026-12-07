@@ -18,7 +18,12 @@ import {
 
 export type CameraState =
   | { status: "loading" }
-  | { status: "ready"; stream: MediaStream; camera: CameraCandidate; allCameras: ScoredCandidate[] }
+  | {
+      status: "ready";
+      stream: MediaStream;
+      camera: CameraCandidate;
+      allCameras: ScoredCandidate[];
+    }
   // `reason` is the DOMException name where the browser gave one — NotAllowedError (refused),
   // NotReadableError (another app holds the camera), OverconstrainedError (stale device id) — so a
   // parent can tell a permission problem from a hardware one without parsing the message. Three
@@ -44,14 +49,19 @@ export type UseMainRearCamera = {
   switchTo: (camera: CameraCandidate) => void;
 };
 
-export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMainRearCamera => {
+export const useMainRearCamera = (
+  options: UseMainRearCameraOptions = {},
+): UseMainRearCamera => {
   const { onReport } = options;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const runRef = useRef(0);
   // The last camera that opened and the list it was chosen from. `switchTo` reads these rather than
   // `state`, so it has a known-good camera to go back to and the list survives a failed attempt.
-  const lastReadyRef = useRef<{ camera: CameraCandidate; allCameras: ScoredCandidate[] } | null>(null);
+  const lastReadyRef = useRef<{
+    camera: CameraCandidate;
+    allCameras: ScoredCandidate[];
+  } | null>(null);
   const onReportRef = useRef(onReport);
   onReportRef.current = onReport;
   const [state, setState] = useState<CameraState>({ status: "loading" });
@@ -75,7 +85,10 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
           return;
         }
         streamRef.current = result.stream;
-        lastReadyRef.current = { camera: result.camera, allCameras: result.allCameras };
+        lastReadyRef.current = {
+          camera: result.camera,
+          allCameras: result.allCameras,
+        };
 
         // iOS ends the track when the app is backgrounded; surface it instead of a frozen frame.
         result.stream.getVideoTracks()[0]?.addEventListener("ended", () => {
@@ -109,7 +122,11 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
   );
 
   useEffect(() => {
-    void run(() => selectMainRearCamera({ onReport: (report) => onReportRef.current?.(report) }));
+    void run(() =>
+      selectMainRearCamera({
+        onReport: (report) => onReportRef.current?.(report),
+      }),
+    );
     return () => {
       runRef.current += 1;
       releaseStream();
@@ -135,13 +152,17 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
       if (!attached || name === "AbortError") return;
       releaseStream();
       setState(
-        name === "NotAllowedError"
-          ? {
-              status: "error",
-              message: "The camera preview was blocked from playing.",
-              reason: "playback_blocked",
-            }
-          : { status: "error", message: "The camera preview couldn't start.", reason: "playback_failed" },
+        name === "NotAllowedError" ?
+          {
+            status: "error",
+            message: "The camera preview was blocked from playing.",
+            reason: "playback_blocked",
+          }
+        : {
+            status: "error",
+            message: "The camera preview couldn't start.",
+            reason: "playback_failed",
+          },
       );
     });
     return () => {
@@ -154,7 +175,10 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
 
   const retry = useCallback(() => {
     void run(() =>
-      selectMainRearCamera({ useCache: false, onReport: (report) => onReportRef.current?.(report) }),
+      selectMainRearCamera({
+        useCache: false,
+        onReport: (report) => onReportRef.current?.(report),
+      }),
     );
   }, [run]);
 
@@ -166,7 +190,13 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
         try {
           const stream = await openCamera(camera.deviceId);
           rememberCamera(camera);
-          return { stream, camera, allCameras, browserDefaultDeviceId: null, strategy: "manual" };
+          return {
+            stream,
+            camera,
+            allCameras,
+            browserDefaultDeviceId: null,
+            strategy: "manual",
+          };
         } catch (error) {
           // A phone cannot be relied on to hold two rear cameras open, so the working one was
           // released before this attempt, the same way selection stops each probe before the next.
@@ -174,10 +204,19 @@ export const useMainRearCamera = (options: UseMainRearCameraOptions = {}): UseMa
           // cost the user nothing. If that fails too, report the first error, which is the one
           // that says what went wrong.
           if (!last || last.camera.deviceId === camera.deviceId) throw error;
-          console.warn(`[camera] switch to ${camera.deviceId} failed; reopening the previous camera`, error);
+          console.warn(
+            `[camera] switch to ${camera.deviceId} failed; reopening the previous camera`,
+            error,
+          );
           try {
             const stream = await openCamera(last.camera.deviceId);
-            return { stream, camera: last.camera, allCameras, browserDefaultDeviceId: null, strategy: "manual" };
+            return {
+              stream,
+              camera: last.camera,
+              allCameras,
+              browserDefaultDeviceId: null,
+              strategy: "manual",
+            };
           } catch {
             throw error;
           }

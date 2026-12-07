@@ -17,12 +17,18 @@
 //     box (see focused-image.tsx) while the backend gets the context.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import CaptureButton from "./capture-button";
 import { readCameraPermission, type SelectionReport } from "./camera-selection";
 import type { StreamCaptureEventPayload } from "./events";
 import type { CapturedImageMeta, StreamCaptureProps } from "./types";
 import { useMainRearCamera } from "./use-main-rear-camera";
-import { blobToDataUrl, capturePhoto, cropSpecFromElements, mapSourceToOverlay } from "./capture-photo";
+import {
+  blobToDataUrl,
+  capturePhoto,
+  cropSpecFromElements,
+  mapSourceToOverlay,
+} from "./capture-photo";
 import {
   CameraContainer,
   CameraPlaceholder,
@@ -44,7 +50,8 @@ const DEFAULT_ID_PREFIX = "stream_capture";
 // A <video> without a poster attribute shows the browser's own until it plays, and Android WebView's
 // is a grey play button (WebChromeClient.getDefaultVideoPoster, unless the host app overrides it).
 // A 1×1 transparent GIF makes the poster nothing, whichever app the sheet is embedded in.
-const TRANSPARENT_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const TRANSPARENT_POSTER =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 const newSessionId = (): string =>
   globalThis.crypto?.randomUUID?.() ??
@@ -66,7 +73,7 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   uploadImage,
   setStream,
   cropMargin = DEFAULT_CROP_MARGIN,
-  guideAspectRatio = GUIDE_ASPECT.DESIGN,
+  guideAspectRatio, // ✅ NO default - undefined means no frame
   idPrefix = DEFAULT_ID_PREFIX,
   emitEvent,
   onClickCapture,
@@ -74,6 +81,8 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   onCameraReport,
   enableCameraSwitch = false,
   encodeFocused = false,
+  isPortal = false,
+  collectTimings = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const guideRef = useRef<HTMLDivElement | null>(null);
@@ -90,7 +99,9 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   if (!sessionIdRef.current) sessionIdRef.current = newSessionId();
   const openedAtRef = useRef(performance.now());
   const closedRef = useRef(false);
-  const phaseRef = useRef<"loading" | "preview" | "error" | "capturing">("loading");
+  const phaseRef = useRef<"loading" | "preview" | "error" | "capturing">(
+    "loading",
+  );
   // The last selection report, handed to `camera_ready`. Cleared once used, so a manual switch that
   // follows does not re-report a selection that did not run again.
   const reportRef = useRef<SelectionReport | null>(null);
@@ -115,31 +126,33 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
     onCameraReportRef.current?.(report);
   }, []);
 
-  const { videoRef, state, playing, switchTo } = useMainRearCamera({ onReport: handleReport });
+  const { videoRef, state, playing, switchTo } = useMainRearCamera({
+    onReport: handleReport,
+  });
 
   const [isCapturing, setIsCapturing] = useState(false); // tap acknowledged: controls hidden
   const [isClosing, setIsClosing] = useState(false); // slide-down running
   // The captured card plus where it sits on screen, so it can be laid exactly over the spot it was
   // taken from while the sheet slides away.
-  const [capturedImage, setCapturedImage] = useState<{ src: string; style: React.CSSProperties } | null>(
-    null,
-  );
+  const [capturedImage, setCapturedImage] = useState<{
+    src: string;
+    style: React.CSSProperties;
+  } | null>(null);
 
   // An open stream is not yet a preview: until the first frame plays, the <video> has only its
   // poster to show. Fade in, and allow capture, once it is actually playing.
   const isReady = state.status === "ready" && playing;
 
-  phaseRef.current = isCapturing
-    ? "capturing"
-    : state.status === "ready"
-      ? "preview"
-      : state.status === "error"
-        ? "error"
-        : "loading";
+  phaseRef.current =
+    isCapturing ? "capturing"
+    : state.status === "ready" ? "preview"
+    : state.status === "error" ? "error"
+    : "loading";
 
   useEffect(
     () => () => {
-      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      if (closeTimerRef.current !== null)
+        window.clearTimeout(closeTimerRef.current);
     },
     [],
   );
@@ -207,9 +220,20 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
       element.style.setProperty("--sc-viewport-height", `${rect.height}px`);
     };
     measureRef.current = measure;
-    measure();
+    // When using portal, defer initial measurement to ensure portal is attached to DOM
+    // Use requestAnimationFrame to wait for layout to complete
+    if (isPortal) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(measure);
+      });
+    } else {
+      measure();
+    }
 
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : (
+        new ResizeObserver(measure)
+      );
     observer?.observe(element);
     viewport?.addEventListener("resize", measure);
     viewport?.addEventListener("scroll", measure); // toolbar slides arrive here, not as a resize
@@ -224,7 +248,7 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
       window.removeEventListener("orientationchange", measure);
       if (!observer) window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [isPortal]);
 
   // Permission prompts are dismissed between frames, and iOS reports the settled viewport late, so
   // the transition out of "loading" is measured again on the next frame and once more after it.
@@ -244,7 +268,11 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   useEffect(() => {
     emit({
       type: "opened",
-      config: { guideAspectRatio, cropMargin, cameraSwitchEnabled: enableCameraSwitch },
+      config: {
+        guideAspectRatio,
+        cropMargin,
+        cameraSwitchEnabled: enableCameraSwitch,
+      },
     });
     return () => {
       if (!closedRef.current) emit({ type: "abandoned", at: phaseRef.current });
@@ -261,12 +289,20 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   useEffect(() => {
     if (state.status === "ready") {
       const { deviceId, label, megapixels } = state.camera;
-      emit({ type: "camera_ready", camera: { deviceId, label, megapixels }, selection: reportRef.current });
+      emit({
+        type: "camera_ready",
+        camera: { deviceId, label, megapixels },
+        selection: reportRef.current,
+      });
       reportRef.current = null;
       return undefined;
     }
     if (state.status !== "error") return undefined;
-    emit({ type: "camera_failed", reason: state.reason, message: state.message });
+    emit({
+      type: "camera_failed",
+      reason: state.reason,
+      message: state.message,
+    });
     if (state.reason !== "NotAllowedError") return undefined;
 
     // A refusal gets an event of its own, carrying whether the browser will ask again. Reading
@@ -274,7 +310,8 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
     // and nothing may follow the terminal `closed` / `abandoned`.
     let stale = false;
     void readCameraPermission().then((permission) => {
-      if (!stale && !closedRef.current) emit({ type: "camera_permission_denied", permission });
+      if (!stale && !closedRef.current)
+        emit({ type: "camera_permission_denied", permission });
     });
     return () => {
       stale = true;
@@ -297,7 +334,10 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
 
   const handleCancel = () => {
     if (isClosing) return;
-    emit({ type: "cancel_clicked", from: state.status === "error" ? "error" : "preview" });
+    emit({
+      type: "cancel_clicked",
+      from: state.status === "error" ? "error" : "preview",
+    });
     onStreamCancel?.();
     setIsCapturing(true);
     closeAfterSlide("cancelled");
@@ -306,7 +346,12 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
   const handleCapture = async () => {
     const video = videoRef.current;
     const guide = guideRef.current;
-    if (isCapturing || state.status !== "ready" || !playing || !video || !guide) return;
+
+    // For NO_FRAME mode (guideAspectRatio undefined), guide will be null - that's OK
+    const hasGuideBox = guideAspectRatio !== undefined;
+    if (isCapturing || state.status !== "ready" || !playing || !video) return;
+    // Only check guide if we're in WITH_FRAME mode
+    if (hasGuideBox && !guide) return;
 
     emit({ type: "capture_clicked" });
     onClickCapture?.();
@@ -314,38 +359,66 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
     const startedAt = performance.now();
 
     try {
-      const crop = cropSpecFromElements(guide, video, { margin: cropMargin });
+      // NO_FRAME mode: capture full frame without cropping
+      // WITH_FRAME mode: crop to guide box
+      const crop =
+        hasGuideBox && guide ?
+          cropSpecFromElements(guide, video, { margin: cropMargin })
+        : undefined;
       const result = await capturePhoto(video, state.stream, {
         maxBytes: MAX_UPLOAD_BYTES,
         crop,
-        focusedCrop: encodeFocused,
+        focusedCrop: encodeFocused && hasGuideBox, // Only encode focused if we have a guide box
+        collectTimings,
       });
+      const blobToDataUrlStart = performance.now();
       const dataUrl = await blobToDataUrl(result.blob);
+      if (result.timings) {
+        result.timings.blobToDataUrlMs = Math.round(
+          performance.now() - blobToDataUrlStart,
+        );
+      }
       // capturePhoto skips the second encode when there is no margin to remove, because the file
       // above already is the box. The caller still gets a `focused` either way, so a call site that
       // sends it does not have to care which of the two happened.
-      const focused = !encodeFocused
-        ? undefined
-        : result.focused
-          ? {
-              dataUrl: await blobToDataUrl(result.focused.blob),
-              width: result.focused.width,
-              height: result.focused.height,
-              bytes: result.focused.blob.size,
-            }
-          : { dataUrl, width: result.width, height: result.height, bytes: result.blob.size };
+      const focused =
+        !encodeFocused ? undefined
+        : result.focused ?
+          {
+            dataUrl: await blobToDataUrl(result.focused.blob),
+            width: result.focused.width,
+            height: result.focused.height,
+            bytes: result.focused.blob.size,
+          }
+        : {
+            dataUrl,
+            width: result.width,
+            height: result.height,
+            bytes: result.blob.size,
+          };
       const meta: CapturedImageMeta = {
         focus: result.focus,
         width: result.width,
         height: result.height,
+        bytes: result.blob.size,
         focused,
       };
 
       // Where the cut region sits on the element, in CSS px — exact, including the crop margin
       // and any clamping at the frame edge.
-      const placed = result.cropRect ? mapSourceToOverlay(result.cropRect, crop, result.sourceSize) : null;
-      const style: React.CSSProperties = placed
-        ? { left: placed.x, top: placed.y, width: placed.width, height: placed.height }
+      // Only calculate placement when we have both cropRect and crop spec (WITH_FRAME mode)
+      const placed =
+        result.cropRect && crop ?
+          mapSourceToOverlay(result.cropRect, crop, result.sourceSize)
+        : null;
+      const style: React.CSSProperties =
+        placed ?
+          {
+            left: placed.x,
+            top: placed.y,
+            width: placed.width,
+            height: placed.height,
+          }
         : { left: 0, top: 0, width: "100%", height: "100%" };
 
       emit({
@@ -358,8 +431,16 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
           quality: result.quality,
           cropped: result.cropped,
         },
-        focused: focused ? { width: focused.width, height: focused.height, bytes: focused.bytes } : null,
+        focused:
+          focused ?
+            {
+              width: focused.width,
+              height: focused.height,
+              bytes: focused.bytes,
+            }
+          : null,
         source: result.source,
+        timings: result.timings,
       });
 
       video.pause(); // freeze the rest of the preview while the sheet slides away
@@ -369,22 +450,35 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
       });
     } catch (error) {
       console.error("[stream-capture] capture failed", error);
-      emit({ type: "capture_failed", message: error instanceof Error ? error.message : String(error) });
+      emit({
+        type: "capture_failed",
+        message: error instanceof Error ? error.message : String(error),
+      });
       setIsCapturing(false); // give the controls back so the user can try again
     }
   };
 
-  const canSwitch = enableCameraSwitch && state.status === "ready" && state.allCameras.length > 1;
+  const canSwitch =
+    enableCameraSwitch &&
+    state.status === "ready" &&
+    state.allCameras.length > 1;
   const handleSwitch = () => {
     if (state.status !== "ready" || isCapturing) return;
-    const index = state.allCameras.findIndex((c) => c.deviceId === state.camera.deviceId);
+    const index = state.allCameras.findIndex(
+      (c) => c.deviceId === state.camera.deviceId,
+    );
     const next = state.allCameras[(index + 1) % state.allCameras.length];
     if (!next) return;
-    emit({ type: "camera_switched", from: state.camera.deviceId, to: next.deviceId, label: next.label });
+    emit({
+      type: "camera_switched",
+      from: state.camera.deviceId,
+      to: next.deviceId,
+      label: next.label,
+    });
     switchTo(next);
   };
 
-  return (
+  const cameraContent = (
     <CameraContainer
       ref={containerRef}
       className="camera-container"
@@ -413,12 +507,20 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
         />
       )}
 
-      <GuideBox ref={guideRef} id={`${idPrefix}_guide_box`} />
-      <GuidelineTextBox id={`${idPrefix}_guidelines_text_box`} className="container">
-        <GuidelineTextTitle id={`${idPrefix}_instruction_text`}>
-          {cmsContent.instructionText}
-        </GuidelineTextTitle>
-      </GuidelineTextBox>
+      {/* Only show guide box and overlay when guideAspectRatio is defined */}
+      {guideAspectRatio !== undefined && (
+        <>
+          <GuideBox ref={guideRef} id={`${idPrefix}_guide_box`} />
+          <GuidelineTextBox
+            id={`${idPrefix}_guidelines_text_box`}
+            className="container"
+          >
+            <GuidelineTextTitle id={`${idPrefix}_instruction_text`}>
+              {cmsContent.instructionText}
+            </GuidelineTextTitle>
+          </GuidelineTextBox>
+        </>
+      )}
 
       <CaptureControlsContainer>
         <CancelButton
@@ -442,11 +544,17 @@ const StreamCapture: React.FC<StreamCaptureProps> = ({
           aria-hidden={!canSwitch}
           onClick={handleSwitch}
         >
-          {canSwitch ? cmsContent.switchCameraText ?? "Switch camera" : cmsContent.cancelText}
+          {canSwitch ?
+            (cmsContent.switchCameraText ?? "Switch camera")
+          : cmsContent.cancelText}
         </CancelButton>
       </CaptureControlsContainer>
     </CameraContainer>
   );
+
+  // Render via portal to document.body when isPortal is true
+  // This escapes parent overflow/stacking contexts (like FocusOverlay)
+  return isPortal ? createPortal(cameraContent, document.body) : cameraContent;
 };
 
 export default StreamCapture;

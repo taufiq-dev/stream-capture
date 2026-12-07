@@ -74,7 +74,7 @@ type LoggedEvent = { seq: number; event: StreamCaptureEvent };
 const describeEvent = (event: StreamCaptureEvent): string => {
   switch (event.type) {
     case "opened":
-      return `ratio ${event.config.guideAspectRatio.toFixed(3)}, margin ${event.config.cropMargin}`;
+      return `ratio ${event.config.guideAspectRatio?.toFixed(3) ?? "none (no frame)"}, margin ${event.config.cropMargin}`;
     case "camera_ready":
       return `${event.camera.label || "(no label)"} · ${event.camera.megapixels.toFixed(1)} MP · ${
         event.selection ? `${event.selection.strategy}, ${event.selection.candidates.length} seen` : "manual switch"
